@@ -89,16 +89,17 @@ tr.click:hover td { background: var(--accent-soft); }
 .chip.ok { background: var(--green); color: #fff; }
 .chip.warn { background: transparent; color: var(--warn); border: 1px solid var(--warn); }
 .state { font-size: 16px; font-weight: 600; }
-.steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
-.step { border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--panel); display: flex; flex-direction: column; gap: 4px; min-height: 104px; text-align: left; }
-.step .no { font-size: 12px; color: var(--ink-soft); display: flex; justify-content: space-between; }
-.step .nm { font-weight: 700; }
-.step .dt { font-size: 12px; color: var(--ink-soft); }
-.step.done { background: var(--accent-soft); border-color: var(--accent-soft); }
-.step.cur { border: 2px solid var(--accent); box-shadow: 0 2px 10px rgba(31,78,156,.18); }
-.step.skip { opacity: .55; border-style: dashed; }
-.step.sel { outline: 2px solid var(--warn); outline-offset: 1px; }
-.more { font-size: 12px; color: var(--accent); margin-top: auto; }
+.pipeline { display: grid; grid-template-columns: repeat(10, minmax(88px, 1fr)); gap: 5px; overflow-x: auto; padding: 4px 2px 8px; }
+.stage { display: flex; flex-direction: column; justify-content: center; gap: 3px; min-height: 42px; padding: 5px; border: 1px solid var(--line); border-radius: 6px; background: #f0f3f7; color: var(--ink-soft); text-align: center; font-size: 12px; line-height: 1.3; }
+.stage.done { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-soft); }
+.stage.current { background: var(--accent); color: white; border-color: var(--accent); font-weight: 700; }
+.stage.skipped { border-style: dashed; }
+.stage[aria-pressed="true"] { outline: 2px solid var(--warn); outline-offset: 1px; }
+.stage small { font-size: 11px; }
+.hospital-list { display: grid; gap: 10px; }
+.hospital-card { margin: 0; }
+.hospital-card a { color: inherit; }
+.hospital-card .pipeline { margin-top: 8px; }
 .list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .list li { display: flex; gap: 10px; align-items: baseline; justify-content: space-between; border-bottom: 1px dashed var(--line); padding-bottom: 6px; }
 .list li:last-child { border-bottom: 0; padding-bottom: 0; }
@@ -138,7 +139,6 @@ a.back { color: var(--accent); text-decoration: none; font-size: 13px; }
   .grid2 { grid-template-columns: minmax(0, 1fr); }
   .cards { grid-template-columns: minmax(0, 1fr); }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 </style>
 </head>
@@ -169,8 +169,9 @@ const add = (d, n) => new Date(d.getTime() + n * 864e5);
 const fmt = d => d ? (d.getMonth() + 1) + '/' + d.getDate() : '';
 const diff = d => Math.round((d - TODAY) / 864e5);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const STAGES = ['DB 등록', '접촉', '기술설명회', '1차 임상', '결과 보고', '2차 임상', '판정', '계약', '도입·발주', '재구매·사후관리'];
-const ZONE = n => n <= 3 ? '목차' : n <= 8 ? '진행방' : '프로젝트';
+const STAGES = ['병원 DB 등록', '접촉', '기술설명회', '1차 임상', '결과 보고', '2차 임상', '판정', '계약', '프로젝트', '재구매·사후관리'];
+const STAGE_NOTES = { 2: '첫 방문·재방문', 5: '기술설명회 기준 4주', 7: '기술설명회 기준 8주 · 계약·보류·포기 결정', 9: '피부재생센터 계약 성사 시 자동 생성', 10: '사용 현황 확인, 추가 주문, 후속 방문·교육 관리' };
+const CARE_TYPES = ['사용 현황 확인', '추가 주문', '후속 방문', '교육 신청'];
 const REPS = {
   a: { name: '담당 A', ch: '직영CSO', color: '#2f6fde' },
   b: { name: '담당 B', ch: '직영CSO', color: '#0f9d8a' },
@@ -226,10 +227,10 @@ function deadlines(h) {
     [7, 14].forEach((n, i) => out.push({ label: '임상 확인 알림 ' + (i + 1) + '주차', date: add(h.sample, n), kind: 'alert' }));
     out.push({ label: '임상 확인 알림 3주차 · 리타겟 방문', date: add(h.sample, 21), kind: 'rt', done: h.rt === 'done' || h.rt === 'fail' });
   }
-  const base = h.brief || (h.samples.length ? h.samples[h.samples.length - 1][0] : null);
+  const base = h.brief || h.dates[3];
   if (base && h.status === '진행') {
-    out.push({ label: '결과 보고 (기준일 + 4주)', date: add(base, 28), kind: 'due', done: h.stage >= 5 });
-    out.push({ label: '판정 (기준일 + 8주)', date: add(base, 56), kind: 'due', done: h.stage >= 7 });
+    out.push({ label: '결과 보고 (기술설명회 + 4주)', date: add(base, 28), kind: 'due', done: Boolean(h.dates[5]) });
+    out.push({ label: '판정 (기술설명회 + 8주)', date: add(base, 56), kind: 'due', done: Boolean(h.dates[7]) });
   }
   if (h.recontact) out.push({ label: '보류 건 재접촉 예정', date: h.recontact, kind: 'due' });
   return out;
@@ -258,6 +259,20 @@ const nextDue = h => {
 function logAct(h, type, text) { h.acts.unshift([TODAY, type, text]); }
 function reach(h, n) { if (!h.dates[n]) h.dates[n] = TODAY; if (n > h.stage) h.stage = n; }
 
+function pipeline(h, interactive = false) {
+  return '<div class="pipeline" role="group" aria-label="영업 단계">' + STAGES.map((name, i) => {
+    const n = i + 1, date = h.dates[n];
+    const state = n === h.stage ? 'current' : date ? 'done' : n < h.stage ? 'skipped' : '';
+    const status = state === 'current' ? '현재 단계' : state === 'skipped' ? '건너뜀' : date ? '완료' : '예정';
+    const label = n + '. ' + name;
+    const attrs = ' class="stage ' + state + '"' + (state === 'current' ? ' aria-current="step"' : '');
+    const content = '<span>' + label + '</span>' + (interactive ? '<small>' + status + (date ? ' · ' + fmt(date) : '') + '</small>' : '');
+    return interactive
+      ? '<button type="button"' + attrs + ' data-step="' + n + '" aria-pressed="' + (selStep === n) + '">' + content + '</button>'
+      : '<span' + attrs + ' aria-label="' + label + ' · ' + status + '">' + content + '</span>';
+  }).join('') + '</div>';
+}
+
 /* ---------- 화면 ---------- */
 const view = document.getElementById('view');
 function nav() {
@@ -274,7 +289,7 @@ function repChip(h) { const r = REPS[h.rep]; return '<span class="chip gray"><i 
 
 function renderList() {
   let rows = visible().slice();
-  const rtN = rows.filter(rtDue).length, ctN = rows.filter(h => h.contract).length;
+  const rtN = rows.filter(rtDue).length;
   if (listTab === 'rt') rows = rows.filter(rtDue);
   if (listTab === 'ct') rows = rows.filter(h => h.contract);
   const rank = h => rtDue(h) ? 0 : h.contract ? 1 : signal(h)[0] === 'red' ? 2 : signal(h)[0] === 'yellow' ? 3 : 4;
@@ -283,9 +298,15 @@ function renderList() {
     '<div class="row"><button class="btn" id="addH">+ 병원 등록</button></div></div>' +
     '<div class="tabs">' + [['all', '전체', 0], ['rt', '리타겟', rtN], ['ct', '계약', 0]].map(([k, t, n]) => '<button class="tab ' + (listTab === k ? 'on' : '') + '" data-tab="' + k + '">' + t + (n ? '<span class="n">' + n + '</span>' : '') + '</button>').join('') + '</div>' +
     '<div id="addBox"></div>' +
-    '<div class="panel tablewrap"><table><thead><tr><th>병원</th><th>지역</th><th>진료과</th><th>담당</th><th>단계</th><th>상태</th><th>방문</th><th>신호등 사유</th><th>다음 기한</th></tr></thead><tbody>' +
-    (rows.length ? rows.map(h => '<tr class="click" data-go="hospital-' + h.id + '"><td>' + sigDot(h) + '<b>' + h.name + '</b> ' + (rtDue(h) ? '<span class="chip rt">리타겟</span>' : '') + '</td><td>' + h.region + '</td><td>' + h.dept + (h.gp ? ' · GP' : '') + '</td><td>' + REPS[h.rep].name + '</td><td>' + h.stage + '. ' + STAGES[h.stage - 1] + '</td><td>' + h.status + '</td><td>' + h.visits + '회' + (h.visits < 3 && h.stage < 3 ? ' <span class="chip warn">부족</span>' : '') + '</td><td>' + signal(h)[1] + '</td><td>' + nextDue(h) + '</td></tr>').join('') : '<tr><td colspan="9" class="empty">해당하는 병원이 없습니다.</td></tr>') +
-    '</tbody></table></div>' +
+    '<div class="hospital-list">' + (rows.length ? rows.map(h => {
+      const deadline = nextDue(h);
+      return '<article class="panel hospital-card"><div class="row">' + sigDot(h) +
+        '<h2><a href="#hospital-' + h.id + '">' + esc(h.name) + '</a></h2><span class="chip gray">' + h.status + '</span>' +
+        (rtDue(h) ? '<span class="chip rt">리타겟</span>' : '') + '</div>' + pipeline(h) +
+        '<div class="row sub"><span>' + esc(h.region) + ' · ' + h.dept + (h.gp ? ' · GP' : '') + ' · ' + REPS[h.rep].name +
+        '</span><span>방문 ' + h.visits + '회</span>' + (h.visits < 3 && h.stage < 3 ? '<span class="chip warn">부족</span>' : '') +
+        '<span>' + signal(h)[1] + '</span>' + (deadline ? '<span>다음 기한 ' + deadline + '</span>' : '') + '</div></article>';
+    }).join('') : '<p class="empty">해당하는 병원이 없습니다.</p>') + '</div>' +
     '<p class="sub">신호등: 빨강은 기한이 지났거나 리타겟 방문이 필요한 곳, 노랑은 기한 7일 전 또는 일정 3일 전, 초록은 정상입니다. 방문 3회 미만이고 기술설명회 전이면 "부족"으로 표시합니다.</p>';
 }
 function addForm() {
@@ -307,20 +328,23 @@ function renderDetail(id) {
   const h = byId(id);
   if (!h || (role !== 'hq' && h.rep !== role)) { view.innerHTML = '<p class="empty">이 병원은 볼 수 없습니다. 본인 담당 병원만 열립니다.</p><a class="back" href="#hospitals">목차로</a>'; return; }
   const sig = signal(h), ds = deadlines(h), due = rtDue(h);
-  const stepHtml = [1, 2, 3, 4, 5, 10, 9, 8, 7, 6].map((n, i) => {
-    const done = h.dates[n], cur = n === h.stage, skip = !done && n < h.stage;
-    const arrow = i < 4 ? '→' : i === 4 ? '↓' : n === 10 ? '' : '←';
-    return '<button class="step ' + (cur ? 'cur ' : done ? 'done ' : skip ? 'skip ' : '') + (selStep === n ? 'sel' : '') + '" data-step="' + n + '"><span class="no"><span>' + ZONE(n) + ' ' + n + '</span><span>' + (i < 5 ? arrow : n === 10 ? '' : '←') + '</span></span><span class="nm">' + STAGES[n - 1] + '</span><span class="dt">' + (cur ? '현재 단계 · ' : '') + (done ? fmt(done) : skip ? '건너뜀' : '예정') + '</span><span class="more">더보기</span></button>';
-  }).join('');
-  const stepActs = selStep ? h.acts.filter(a => ({ 2: ['방문', '미팅'], 3: ['기술설명회'], 4: ['샘플 전달'], 5: ['결과 확인'], 6: ['샘플 전달'], 7: ['판정'], 8: ['계약'], 9: ['계약'], 10: ['교육 신청', '이슈'] }[selStep] || []).includes(a[1])) : [];
+  const stepActs = selStep ? h.acts.filter(a => {
+    if (selStep === 4 || selStep === 6) {
+      return a[1] === '샘플 전달' && h.dates[selStep] && +a[0] === +h.dates[selStep];
+    }
+    return ({ 2: ['방문', '미팅'], 3: ['기술설명회'], 5: ['결과 확인'], 7: ['판정'], 8: ['계약'], 9: ['계약'], 10: [...CARE_TYPES, '이슈'] }[selStep] || []).includes(a[1]);
+  }) : [];
   const nextAct = { 1: '첫 방문 또는 미팅', 2: '기술설명회 예약', 3: '샘플 전달 또는 다음 행동 일정', 4: '임상 확인 후 결과 보고', 5: '2차 전달 또는 판정', 6: '판정(계약/보류/포기)', 7: h.status === '보류' ? '재접촉 예정일에 연락' : '계약 기록', 8: '프로젝트에서 제공 항목 진행', 9: '제공 항목 체크', 10: '재구매·사후관리' }[h.stage];
   view.innerHTML = '<a class="back" href="#hospitals">← 목차로</a>' +
     '<div class="head"><div><h1>' + h.name + '</h1><div class="row" style="margin-top:6px"><span class="chip">' + h.stage + '. ' + STAGES[h.stage - 1] + '</span><span class="chip gray">상태: ' + h.status + '</span>' + repChip(h) + '<span class="chip gray">' + h.region + ' · ' + h.dept + (h.gp ? ' · GP' : ' · 전문의') + '</span>' + (h.linked ? '<span class="chip ok">회원 연결됨</span>' : '<span class="chip warn">미가입</span>') + (due ? '<span class="chip rt">리타겟</span>' : '') + '</div></div>' +
     '<div class="row">' + (h.linked ? '' : '<button class="btn" data-act="link">가입 링크 복사</button>') + (h.contract ? '<a class="btn pri" href="#project-' + h.id + '" style="text-decoration:none">프로젝트 열기</a>' : '') + '</div></div>' +
     '<div class="panel"><p class="state"><span class="dot ' + sig[0] + '"></span>현재는 ' + STAGES[h.stage - 1] + ' 단계, ' + h.status + ' 상태입니다.</p><p class="sub" style="margin-top:4px">신호등: ' + sig[1] + ' · 다음 할 일: ' + nextAct + '</p></div>' +
+    '<div class="panel"><h2>진행 흐름</h2>' + pipeline(h, true) +
+      (selStep ? '<div class="form"><b>' + selStep + '. ' + STAGES[selStep - 1] + '</b>' +
+        (STAGE_NOTES[selStep] ? '<span class="sub">' + STAGE_NOTES[selStep] + '</span>' : '') +
+        (stepActs.length ? stepActs.map(a => '<span>' + fmt(a[0]) + ' ' + esc(a[2]) + '</span>').join(' · ') : '<span class="empty">이 단계의 활동 기록이 아직 없습니다.</span>') +
+        '</div>' : '') + '</div>' +
     '<div class="grid2"><div class="stack">' +
-      '<div class="panel"><div class="head" style="margin-bottom:12px"><h2>진행 흐름</h2><span class="sub">기록이 저장되면 단계가 자동으로 넘어갑니다. 건너뛴 단계는 점선입니다.</span></div><div class="steps">' + stepHtml + '</div>' +
-      (selStep ? '<div style="margin-top:12px" class="form"><b>' + selStep + '. ' + STAGES[selStep - 1] + '</b> ' + (stepActs.length ? stepActs.map(a => '<span>' + fmt(a[0]) + ' ' + esc(a[2]) + '</span>').join(' · ') : '<span class="empty">이 단계의 기록이 아직 없습니다.</span>') + '</div>' : '') + '</div>' +
       '<div class="panel"><h2>기록 추가</h2><p class="sub">현장에서는 텔레그램 보고로 들어오고, 이 버튼들은 수정·보완용입니다.</p><div class="row" style="margin-top:10px">' +
         '<button class="btn" data-act="visit">방문 기록</button><button class="btn" data-act="brief">기술설명회 기록</button><button class="btn" data-act="sampleForm">샘플 전달 등록</button><button class="btn" data-act="report">결과 보고</button><button class="btn" data-act="verdictForm">판정</button><button class="btn pri" data-act="contractForm">계약 기록</button></div><div id="formBox" style="margin-top:10px"></div></div>' +
       '<div class="panel"><h2>활동 기록</h2><ul class="list" style="margin-top:10px">' + (h.acts.length ? h.acts.map(a => '<li><span><b>' + a[1] + '</b> ' + esc(a[2]) + '</span><span class="when">' + fmt(a[0]) + '</span></li>').join('') : '<li class="empty">아직 기록이 없습니다.</li>') + '</ul></div>' +
@@ -370,10 +394,12 @@ function renderProject(id) {
     '<div class="head"><div><h1>' + h.name + ' 프로젝트</h1><div class="row" style="margin-top:6px"><span class="chip">' + c.plan + '안 · ' + (c.plan === 'A' ? '진료 패키지' : '장비') + '</span><span class="chip gray">계약일 ' + fmt(c.date) + '</span><span class="chip gray">초도 ' + c.amount.toLocaleString() + '만원 · 초도 10+2</span>' + repChip(h) + (h.linked ? '<span class="chip ok">회원 연결됨</span>' : '<span class="chip warn">회원 연결·정산 매칭 필요</span>') + '</div></div><a class="btn" href="#hospital-' + h.id + '" style="text-decoration:none">병원 상세페이지</a></div>' +
     '<div class="grid2"><div class="stack">' +
       '<div class="panel"><h2>' + c.plan + '안 제공 체크</h2><p class="sub">체크하면 오늘 날짜가 제공일로 남습니다.</p><div style="margin-top:8px">' + pack.map((p, i) => '<div class="check"><label><input type="checkbox" id="g' + i + '" data-give="' + i + '" ' + (c.given[i] ? 'checked' : '') + '>' + (i + 1) + '. ' + p + '</label><span class="when">' + (c.given[i] ? '제공 ' + fmt(c.given[i]) : '미제공') + '</span></div>').join('') + '</div></div>' +
-      '<div class="panel"><h2>계약 전 기록</h2><p class="sub">병원 상세페이지의 기록을 그대로 이어서 보여 줍니다.</p><ul class="list" style="margin-top:10px">' + h.acts.map(a => '<li><span><b>' + a[1] + '</b> ' + esc(a[2]) + '</span><span class="when">' + fmt(a[0]) + '</span></li>').join('') + '</ul></div>' +
+      '<div class="panel"><h2>병원 활동 기록</h2><ul class="list" style="margin-top:10px">' + h.acts.map(a => '<li><span><b>' + a[1] + '</b> ' + esc(a[2]) + '</span><span class="when">' + fmt(a[0]) + '</span></li>').join('') + '</ul></div>' +
     '</div><div class="stack">' +
       '<div class="panel"><h2>이슈</h2><ul class="list" style="margin-top:10px">' + (c.issues.length ? c.issues.map(x => '<li><span>' + esc(x[1]) + '</span><span class="when">' + fmt(x[0]) + '</span></li>').join('') : '<li class="empty">등록된 이슈가 없습니다.</li>') + '</ul><div class="form" style="margin-top:10px"><input id="issue" aria-label="이슈 내용" placeholder="이슈 내용" size="22"><button class="btn sm" data-pact="issue">이슈 기록</button></div></div>' +
-      '<div class="panel"><h2>사후관리 요청</h2><ul class="list" style="margin-top:10px">' + (c.care.length ? c.care.map(x => '<li><span>' + esc(x[1]) + '</span><span class="when">' + fmt(x[0]) + '</span></li>').join('') : '<li class="empty">요청이 없습니다.</li>') + '</ul><div class="row" style="margin-top:10px"><button class="btn sm" data-pact="edu">교육 신청</button><button class="btn sm" data-pact="reorder">재주문 기록</button></div></div>' +
+      '<div class="panel"><h2>재구매·사후관리</h2><ul class="list" style="margin-top:10px">' + (c.care.length ? c.care.map(x => '<li><span>' + esc(x[1]) + '</span><span class="when">' + fmt(x[0]) + '</span></li>').join('') : '<li class="empty">아직 기록이 없습니다.</li>') +
+      '</ul><div class="form" style="margin-top:10px"><label for="careType">유형</label><select id="careType">' + CARE_TYPES.map(type => '<option>' + type + '</option>').join('') +
+      '</select><input id="careNote" aria-label="사후관리 내용" placeholder="품목, 방문 내용, 교육 대상 등"><button class="btn sm" data-pact="care">기록 저장</button></div></div>' +
       '<div class="panel"><h2>일정</h2><ul class="list" style="margin-top:10px">' + (h.sch.length ? h.sch.map(s => '<li><span>' + esc(s[1]) + '</span><span class="when">' + fmt(s[0]) + '</span></li>').join('') : '<li class="empty">예정된 일정이 없습니다.</li>') + '</ul></div>' +
     '</div></div>';
 }
@@ -438,13 +464,27 @@ view.addEventListener('click', e => {
   const hash = (location.hash || '').slice(1), h = byId(+hash.split('-')[1]);
   if (t.dataset.go) location.hash = t.dataset.go;
   else if (t.dataset.tab) { listTab = t.dataset.tab; render(); }
-  else if (t.dataset.step) { const n = +t.dataset.step; selStep = selStep === n ? null : n; render(); }
+  else if (t.dataset.step) {
+    const n = +t.dataset.step, scroll = t.parentElement.scrollLeft;
+    selStep = selStep === n ? null : n;
+    render();
+    const step = view.querySelector('[data-step="' + n + '"]');
+    step.parentElement.scrollLeft = scroll;
+    step.focus({ preventScroll: true });
+  }
   else if (t.dataset.act && h) detailAct(h, t.dataset.act);
   else if (t.dataset.pact && h) {
     const c = h.contract;
     if (t.dataset.pact === 'issue') { const v = document.getElementById('issue').value.trim(); if (!v) return; c.issues.unshift([TODAY, v]); logAct(h, '이슈', v); }
-    if (t.dataset.pact === 'edu') { c.care.unshift([TODAY, '교육 신청']); reach(h, 10); h.status = '관리 중'; logAct(h, '교육 신청', '사후관리 요청: 교육 신청'); }
-    if (t.dataset.pact === 'reorder') { c.care.unshift([TODAY, '재주문 기록 (10+1)']); reach(h, 10); h.status = '관리 중'; logAct(h, '메모', '재주문 기록'); }
+    if (t.dataset.pact === 'care') {
+      const type = document.getElementById('careType').value;
+      const note = document.getElementById('careNote').value.trim();
+      const summary = note ? type + ' · ' + note : type;
+      c.care.unshift([TODAY, summary]);
+      reach(h, 10);
+      h.status = '관리 중';
+      logAct(h, type, summary);
+    }
     render();
   }
   else if (t.dataset.period) { period = t.dataset.period; render(); }
